@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#000000">
+<title>Для тебя</title>
+<style>
+:root{--bg:#000;--text:#f4e9ec;--muted:#9a8a8f;--red:#ff3355;--red-deep:#a81035;--ok:#4ee08a;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+*{box-sizing:border-box;margin:0;padding:0}
+html{-webkit-text-size-adjust:100%;-webkit-font-smoothing:antialiased}
+body{min-height:100vh;min-height:100dvh;background:var(--bg);color:var(--text);font:400 .875rem/1.6 var(--mono);overflow-x:hidden}
+#intro{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:.75rem;padding:1.5rem;max-width:26rem;margin:0 auto}
+#intro p{min-height:1.6em}
+.sys{color:var(--red)}
+.ok{color:var(--ok);font-weight:700}
+#open{margin-top:.75rem;min-height:3.25rem;padding:.75rem 1.5rem;background:var(--red-deep);color:#fff;border:1px solid var(--red);border-radius:4px;font:700 .875rem var(--mono);cursor:pointer;touch-action:manipulation}
+#open:focus-visible{outline:3px solid #fff;outline-offset:3px}
+.later{visibility:hidden}
+#scene{min-height:100vh;min-height:100dvh;display:flex;align-items:center;justify-content:center}
+#heart{position:relative;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+#heart span{position:absolute;white-space:nowrap;line-height:1;font-weight:700;color:var(--red);transform:translate(var(--dx),var(--dy)) scale(.4);opacity:0;transition:transform 1.1s cubic-bezier(.2,.8,.2,1),opacity .8s;transition-delay:var(--d)}
+#heart span.big{color:#fff;text-shadow:0 0 14px var(--red),0 0 30px var(--red-deep)}
+#heart.on span{transform:none;opacity:1}
+#heart.beat{animation:beat 1.4s ease-in-out infinite}
+@keyframes beat{0%,40%,100%{transform:scale(1)}12%{transform:scale(1.035)}24%{transform:scale(1.01)}}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){#heart.beat{animation:none}#heart span{transition:none}}
+</style>
+</head>
+<body>
+<main id="intro">
+  <p class="sys">[system] Initializing heart.PROTOCOL_v2.0…</p>
+  <p>[status] <span id="status"></span></p>
+  <p class="later" id="msg">&gt; Секретное сообщение для тебя, открой его</p>
+  <button class="later" id="open" type="button">Секретное сообщение</button>
+</main>
+<main id="scene" hidden><div id="heart" role="img" aria-label="Сердце из слов «я тебя люблю» на разных языках. Мен сени сюеме. Сэ уэ фIыуэ узолъагъу"></div></main>
+<audio id="song" src="song.mp3" preload="auto"></audio>
+<script>
+// с какой секунды играть песню
+const START = 0;
+
+const BIG = ['Мен сени сюеме', 'Сэ уэ фIыуэ узолъагъу'];
+const WORDS = ['Я тебя люблю','I love you','Te amo','Ti amo','Je t’aime','Ich liebe dich','Eu te amo','Σ’ αγαπώ','Seni seviyorum','愛してる','사랑해','我爱你','Ik hou van jou','Kocham cię','Jag älskar dig','Anh yêu em','Aku cinta kamu','ฉันรักเธอ','Я тебе кохаю','मैं तुमसे प्यार करता हूँ','أحبك','אני אוהב אותך','Ես քեզ սիրում եմ','მიყვარხარ','Men seni sevaman','Мин сине яратам','Мен сені сүйемін','Szeretlek','Miluji tě','Te iubesc','Volim te','Mahal kita','Nakupenda','Te quiero'];
+
+const $ = id => document.getElementById(id);
+const heart = $('heart'), song = $('song');
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+setTimeout(() => { $('status').textContent = 'READY'; $('status').className = 'ok'; }, 900);
+setTimeout(() => $('msg').classList.remove('later'), 1500);
+setTimeout(() => $('open').classList.remove('later'), 2100);
+
+const inside = (x, y) => (x * x + y * y - 1) ** 3 - x * x * y ** 3 <= 0;
+
+function build() {
+  heart.textContent = '';
+  const W = Math.min(innerWidth - 8, 600, (innerHeight - 40) * .98);
+  const s = W / 2.3, sy = s * 1.08, H = 2.24 * sy;
+  const font = Math.max(8.5, W / 44), row = font * 1.5;
+  heart.style.width = W + 'px';
+  heart.style.height = H + 'px';
+  const ctx = document.createElement('canvas').getContext('2d');
+  const family = getComputedStyle(heart).fontFamily;
+  const width = (t, px) => { ctx.font = `700 ${px}px ${family}`; return ctx.measureText(t).width; };
+
+  const add = (text, left, top, px, cls, delay) => {
+    const el = document.createElement('span');
+    el.textContent = text;
+    if (cls) el.className = cls;
+    el.style.cssText = `left:${left}px;top:${top}px;font-size:${px}px;--dx:${(Math.random() - .5) * W}px;--dy:${(Math.random() - .5) * H}px;--d:${delay}s`;
+    heart.appendChild(el);
+  };
+
+  // две главные фразы в середине
+  const bigPx = Math.min(W * .066, 34);
+  const mid = H * .4, gap = bigPx * 1.9;
+  const bands = BIG.map((t, i) => {
+    const w = width(t, bigPx), top = mid + (i - .5) * gap - bigPx / 2;
+    add(t, (W - w) / 2, top, bigPx, 'big', 2.2 + i * .5);
+    return { w, top: top - bigPx * .35, bottom: top + bigPx * 1.45 };
+  });
+
+  // очередь: взятое слово уходит в конец, чтобы строки не повторялись
+  const queue = WORDS.map((_, i) => WORDS[(i * 13) % WORDS.length]);
+  for (let top = 2; top + font < H; top += row) {
+    const yA = 1.236 - top / sy, yB = 1.236 - (top + font) / sy;
+    const runs = [];
+    let from = null;
+    for (let px = 0; px <= W + 1; px += 2) {
+      const x = (px - W / 2) / s;
+      const blocked = bands.some(b => top + font > b.top && top < b.bottom && Math.abs(px - W / 2) < b.w / 2 + 8);
+      const ok = px <= W && !blocked && inside(x, (yA + yB) / 2);
+      if (ok && from === null) from = px;
+      if (!ok && from !== null) { runs.push([from, px - 2]); from = null; }
+    }
+    for (const [a, b] of runs) {
+      const space = b - a, picked = [];
+      let used = 0;
+      for (let i = 0; i < queue.length && space - used >= font * 3; i++) {
+        const t = queue[i], w = width(t, font);
+        if (used + w + picked.length * 4 > space) continue;
+        picked.push([t, w]);
+        used += w;
+        queue.push(...queue.splice(i--, 1));
+      }
+      if (!picked.length) continue;
+      const extra = picked.length > 1 ? Math.min((space - used) / (picked.length - 1), font * .9) : 0;
+      let x = a + (space - used - extra * (picked.length - 1)) / 2;
+      for (const [t, w] of picked) {
+        add(t, x, top, font, '', Math.random() * 1.8);
+        x += w + extra;
+      }
+    }
+  }
+}
+
+$('open').addEventListener('click', () => {
+  // звук на iOS запускается только прямо из нажатия
+  song.currentTime = START;
+  song.play().catch(() => {});
+  if (START) song.addEventListener('loadedmetadata', () => { song.currentTime = START; }, { once: true });
+  $('intro').hidden = true;
+  $('scene').hidden = false;
+  build();
+  if (calm) { heart.classList.add('on'); return; }
+  heart.getBoundingClientRect();
+  heart.classList.add('on');
+  setTimeout(() => heart.classList.add('beat'), 3800);
+});
+
+let lastWidth = innerWidth;
+addEventListener('resize', () => {
+  if ($('scene').hidden || innerWidth === lastWidth) return;
+  lastWidth = innerWidth;
+  build();
+});
+</script>
+</body>
+</html>
