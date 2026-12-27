@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#fdf0f4">
+<title>Приглашение</title>
+<style>
+@font-face{font-family:'Marck';font-weight:400;font-display:swap;src:url(marck-script-cyrillic-400-normal.woff2) format('woff2');unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+@font-face{font-family:'Marck';font-weight:400;font-display:swap;src:url(marck-script-latin-400-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+2000-206F,U+20AC,U+2122}
+@font-face{font-family:'Nunito';font-weight:400;font-display:swap;src:url(nunito-cyrillic-400-normal.woff2) format('woff2');unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+@font-face{font-family:'Nunito';font-weight:400;font-display:swap;src:url(nunito-latin-400-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+2000-206F,U+20AC,U+2122}
+@font-face{font-family:'Nunito';font-weight:700;font-display:swap;src:url(nunito-cyrillic-700-normal.woff2) format('woff2');unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+@font-face{font-family:'Nunito';font-weight:700;font-display:swap;src:url(nunito-latin-700-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+2000-206F,U+20AC,U+2122}
+:root{--bg-top:#fdf0f4;--bg-bottom:#f0ebfb;--surface:#fffafb;--text:#4a2740;--muted:#7d5a70;--line:#ecc9d8;--accent:#a63d69;--ok:#dff0e4}
+*{box-sizing:border-box;margin:0;padding:0}
+html{-webkit-text-size-adjust:100%;-webkit-font-smoothing:antialiased}
+body{min-height:100vh;min-height:100dvh;background:linear-gradient(170deg,var(--bg-top),var(--bg-bottom)) fixed;color:var(--text);font:400 1.0625rem/1.5 Nunito,system-ui,sans-serif;text-align:center}
+main{max-width:26rem;margin:0 auto;padding:calc(12vh + env(safe-area-inset-top,0px)) 1.25rem calc(2rem + env(safe-area-inset-bottom,0px))}
+h1{font:400 clamp(2.5rem,12vw,3.25rem)/1.2 Marck,cursive;min-height:2.4em;text-wrap:balance}
+h1 span{opacity:0;transition:opacity .35s}
+h1 span.on{opacity:1}
+.step{margin-top:2.5rem;animation:in .7s ease both}
+.step:focus{outline:none}
+@keyframes in{from{opacity:0;transform:translateY(8px)}}
+h2{font-size:1.1875rem;line-height:1.35;font-weight:700;text-wrap:balance}
+.options{display:flex;flex-direction:column;gap:.75rem;margin-top:1.5rem}
+button{min-height:3.5rem;padding:.75rem 1.25rem;border:1.5px solid var(--line);border-radius:999px;background:var(--surface);color:var(--text);font:700 1.0625rem/1.3 Nunito,system-ui,sans-serif;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+button:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+button.right{background:var(--ok);border-color:var(--ok)}
+button.wrong{animation:shake .35s;border-color:var(--accent)}
+@keyframes shake{25%{transform:translateX(-7px)}75%{transform:translateX(7px)}}
+.hint{min-height:1.5em;margin-top:1rem;color:var(--accent)}
+.plan{list-style:none;margin-top:1.75rem;text-align:start}
+.plan li{display:grid;grid-template-columns:4.25rem minmax(0,1fr);gap:1rem;padding:1.125rem 0;border-top:1px solid var(--line);animation:in .8s ease both}
+.plan li:nth-child(2){animation-delay:.9s}
+.plan li:nth-child(3){animation-delay:1.8s}
+time{font-weight:700;color:var(--accent);font-variant-numeric:tabular-nums}
+.last{margin-top:1.5rem;font:400 1.75rem/1.35 Marck,cursive;text-wrap:balance;animation:in 1s 3s ease both}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<h1 id="hello" aria-label="Камичка, ты тут?"></h1>
+<div id="stage" aria-live="polite"></div>
+</main>
+<noscript>Включи JavaScript, чтобы открыть приглашение.</noscript>
+<script>
+const stage = document.getElementById('stage');
+const questions = [
+  { q: 'Подтверди, что это ты: укажи день нашей годовщины', a: ['7 июня', '17 июня', '17 июля'], ok: [1] },
+  { q: 'Какой у меня любимый батончик?', a: ['Твикс', 'Баунти', 'Сникерс'], ok: [2] },
+  { q: 'Будешь ли ты меня слушаться?', a: ['Да', 'Да, с удовольствием'], ok: [0, 1] }
+];
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function step() {
+  stage.innerHTML = '';
+  const el = document.createElement('section');
+  el.className = 'step';
+  el.tabIndex = -1;
+  stage.appendChild(el);
+  return el;
+}
+
+function ask(i) {
+  const { q, a, ok } = questions[i];
+  const el = step();
+  el.innerHTML = '<h2></h2><div class="options"></div><p class="hint" role="status"></p>';
+  el.querySelector('h2').textContent = q;
+  let done = false;
+  a.forEach((text, n) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = text;
+    b.onclick = () => {
+      if (done) return;
+      if (!ok.includes(n)) {
+        b.classList.remove('wrong'); void b.offsetWidth; b.classList.add('wrong');
+        el.querySelector('.hint').textContent = 'Хм, не то. Подумай ещё';
+        return;
+      }
+      done = true;
+      b.classList.add('right');
+      setTimeout(() => i + 1 < questions.length ? ask(i + 1) : plan(), 700);
+    };
+    el.querySelector('.options').appendChild(b);
+  });
+}
+
+function plan() {
+  const el = step();
+  el.innerHTML = `<h2>Наши задачи на вечер</h2>
+    <ol class="plan">
+      <li><time>21.30</time><span>мы смотрим «Гарри Поттера», первую серию</span></li>
+      <li><time>22.30</time><span>мы с тобой разговариваем, играем в РБ</span></li>
+      <li><time>23.30</time><span>«нежность»</span></li>
+    </ol>
+    <p class="last">И если ты не будешь спать со мной всю ночь, то я останусь дома.</p>`;
+  el.focus({ preventScroll: true });
+}
+
+const hello = document.getElementById('hello');
+const chars = [...'Камичка, ты тут?'].map(c => {
+  const s = document.createElement('span');
+  s.textContent = c;
+  s.setAttribute('aria-hidden', 'true');
+  hello.appendChild(s);
+  return s;
+});
+// слова не переносим посередине: буквы уже стоят на местах, они только проявляются
+hello.style.wordBreak = 'keep-all';
+
+document.fonts.load('1em Marck', 'Камичка').finally(() => {
+  if (calm) { chars.forEach(s => s.classList.add('on')); ask(0); return; }
+  chars.forEach((s, i) => setTimeout(() => s.classList.add('on'), 500 + i * 140));
+  setTimeout(() => ask(0), 1100 + chars.length * 140);
+});
+</script>
+</body>
+</html>
