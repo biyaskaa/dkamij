@@ -51,19 +51,24 @@
     document.getElementById("lock").remove();
     document.title = P.data.couple || document.title;
     window.startSite();
-    addKamifyButton();
+    addPageButtons();
   }
 
-  // кнопка на дочерний сайт Kamify (видна только после входа по паролю)
-  function addKamifyButton() {
-    const a = document.createElement("a");
-    a.href = "kamify/";
-    a.textContent = "♫ Kamify";
-    a.style.cssText = "position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:90;" +
-      "min-height:44px;display:flex;align-items:center;padding:0 18px;border-radius:999px;" +
-      "background:#121013;color:#fbcfe8;font:600 15px/1 Onest,system-ui,sans-serif;text-decoration:none;" +
-      "box-shadow:0 8px 24px -8px rgba(0,0,0,.45)";
-    document.body.appendChild(a);
+  // кнопки на дочерние страницы (видны только после входа по паролю)
+  function addPageButtons() {
+    const box = document.createElement("nav");
+    box.style.cssText = "position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:90;" +
+      "display:flex;flex-direction:column;align-items:flex-end;gap:12px";
+    for (const [href, label] of [["serdce/", "♥ Сердце"], ["kamify/", "♫ Kamify"]]) {
+      const a = document.createElement("a");
+      a.href = href;
+      a.textContent = label;
+      a.style.cssText = "min-height:44px;display:flex;align-items:center;padding:0 18px;border-radius:999px;" +
+        "background:#121013;color:#fbcfe8;font:600 15px/1 Onest,system-ui,sans-serif;text-decoration:none;" +
+        "box-shadow:0 8px 24px -8px rgba(0,0,0,.45)";
+      box.appendChild(a);
+    }
+    document.body.appendChild(box);
   }
 
   // iOS разрешает звук только после нажатия: «разогреваем» плеер прямо в момент нажатия

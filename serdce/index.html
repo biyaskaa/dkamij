@@ -20,8 +20,8 @@ body{min-height:100vh;min-height:100dvh;background:var(--bg);color:var(--text);f
 .later{visibility:hidden}
 #scene{min-height:100vh;min-height:100dvh;display:flex;align-items:center;justify-content:center}
 #heart{position:relative;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
-#heart span{position:absolute;white-space:nowrap;line-height:1;font-weight:700;color:var(--red);transform:translate(var(--dx),var(--dy)) scale(.4);opacity:0;transition:transform 1.1s cubic-bezier(.2,.8,.2,1),opacity .8s;transition-delay:var(--d)}
-#heart span.big{color:#fff;text-shadow:0 0 14px var(--red),0 0 30px var(--red-deep)}
+#heart span{position:absolute;white-space:nowrap;line-height:1;font-weight:600;color:var(--red);transform:translate(var(--dx),var(--dy)) scale(.7);opacity:0;transition:transform 3.6s cubic-bezier(.25,.6,.25,1),opacity 3s ease;transition-delay:var(--d)}
+#heart span.big{font-weight:800}
 #heart.on span{transform:none;opacity:1}
 #heart.beat{animation:beat 1.4s ease-in-out infinite}
 @keyframes beat{0%,40%,100%{transform:scale(1)}12%{transform:scale(1.035)}24%{transform:scale(1.01)}}
@@ -36,13 +36,13 @@ body{min-height:100vh;min-height:100dvh;background:var(--bg);color:var(--text);f
   <p class="later" id="msg">&gt; Секретное сообщение для тебя, открой его</p>
   <button class="later" id="open" type="button">Секретное сообщение</button>
 </main>
-<main id="scene" hidden><div id="heart" role="img" aria-label="Сердце из слов «я тебя люблю» на разных языках. Мен сени сюеме. Сэ уэ фIыуэ узолъагъу"></div></main>
+<main id="scene" hidden><div id="heart" role="img" aria-label="Камуся. Сердце из слов «я тебя люблю» на разных языках"></div></main>
 <audio id="song" src="song.mp3" preload="auto"></audio>
 <script>
 // с какой секунды играть песню
 const START = 0;
 
-const BIG = ['Мен сени сюеме', 'Сэ уэ фIыуэ узолъагъу'];
+const NAME = 'Камуся';
 const WORDS = ['Я тебя люблю','I love you','Te amo','Ti amo','Je t’aime','Ich liebe dich','Eu te amo','Σ’ αγαπώ','Seni seviyorum','愛してる','사랑해','我爱你','Ik hou van jou','Kocham cię','Jag älskar dig','Anh yêu em','Aku cinta kamu','ฉันรักเธอ','Я тебе кохаю','मैं तुमसे प्यार करता हूँ','أحبك','אני אוהב אותך','Ես քեզ սիրում եմ','მიყვარხარ','Men seni sevaman','Мин сине яратам','Мен сені сүйемін','Szeretlek','Miluji tě','Te iubesc','Volim te','Mahal kita','Nakupenda','Te quiero'];
 
 const $ = id => document.getElementById(id);
@@ -64,24 +64,21 @@ function build() {
   heart.style.height = H + 'px';
   const ctx = document.createElement('canvas').getContext('2d');
   const family = getComputedStyle(heart).fontFamily;
-  const width = (t, px) => { ctx.font = `700 ${px}px ${family}`; return ctx.measureText(t).width; };
+  const width = (t, px, weight = 600) => { ctx.font = `${weight} ${px}px ${family}`; return ctx.measureText(t).width; };
 
   const add = (text, left, top, px, cls, delay) => {
     const el = document.createElement('span');
     el.textContent = text;
     if (cls) el.className = cls;
-    el.style.cssText = `left:${left}px;top:${top}px;font-size:${px}px;--dx:${(Math.random() - .5) * W}px;--dy:${(Math.random() - .5) * H}px;--d:${delay}s`;
+    el.style.cssText = `left:${left}px;top:${top}px;font-size:${px}px;--dx:${(Math.random() - .5) * W * .25}px;--dy:${30 + Math.random() * 60}px;--d:${delay}s`;
     heart.appendChild(el);
   };
 
-  // две главные фразы в середине
-  const bigPx = Math.min(W * .066, 34);
-  const mid = H * .4, gap = bigPx * 1.9;
-  const bands = BIG.map((t, i) => {
-    const w = width(t, bigPx), top = mid + (i - .5) * gap - bigPx / 2;
-    add(t, (W - w) / 2, top, bigPx, 'big', 2.2 + i * .5);
-    return { w, top: top - bigPx * .35, bottom: top + bigPx * 1.45 };
-  });
+  // имя в середине: тот же шрифт и цвет, чуть крупнее и жирнее
+  const bigPx = font * 1.9;
+  const bigW = width(NAME, bigPx, 800), bigTop = H * .4 - bigPx / 2;
+  add(NAME, (W - bigW) / 2, bigTop, bigPx, 'big', 6.5);
+  const bands = [{ w: bigW, top: bigTop - 3, bottom: bigTop + bigPx + 3 }];
 
   // очередь: взятое слово уходит в конец, чтобы строки не повторялись
   const queue = WORDS.map((_, i) => WORDS[(i * 13) % WORDS.length]);
@@ -107,10 +104,15 @@ function build() {
         queue.push(...queue.splice(i--, 1));
       }
       if (!picked.length) continue;
-      const extra = picked.length > 1 ? Math.min((space - used) / (picked.length - 1), font * .9) : 0;
+      // в строках с именем растягиваем слова до самых краёв, чтобы вокруг не было дыры
+      const byName = bands.some(v => top + font > v.top && top < v.bottom);
+      const spread = picked.length > 1 ? (space - used) / (picked.length - 1) : 0;
+      const extra = byName ? spread : Math.min(spread, font * .9);
       let x = a + (space - used - extra * (picked.length - 1)) / 2;
+      // одиночное слово рядом с именем прижимаем к нему
+      if (byName && picked.length === 1) x = b < W / 2 ? b - used : a;
       for (const [t, w] of picked) {
-        add(t, x, top, font, '', Math.random() * 1.8);
+        add(t, x, top, font, '', (1 - top / H) * 5 + Math.random() * 1.2);
         x += w + extra;
       }
     }
@@ -128,7 +130,7 @@ $('open').addEventListener('click', () => {
   if (calm) { heart.classList.add('on'); return; }
   heart.getBoundingClientRect();
   heart.classList.add('on');
-  setTimeout(() => heart.classList.add('beat'), 3800);
+  setTimeout(() => heart.classList.add('beat'), 10500);
 });
 
 let lastWidth = innerWidth;
