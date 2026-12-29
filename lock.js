@@ -59,7 +59,7 @@
     const box = document.createElement("nav");
     box.style.cssText = "position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:90;" +
       "display:flex;flex-direction:column;align-items:flex-end;gap:12px";
-    for (const [href, label] of [["serdce/", "♥ Сердце"], ["kamify/", "♫ Kamify"]]) {
+    for (const [href, label] of [["buket/", "✿ Букет"], ["serdce/", "♥ Сердце"], ["kamify/", "♫ Kamify"]]) {
       const a = document.createElement("a");
       a.href = href;
       a.textContent = label;

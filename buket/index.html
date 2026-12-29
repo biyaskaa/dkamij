@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#000000">
+<title>Букет для тебя</title>
+<style>
+@font-face{font-family:'Marck';font-display:swap;src:url(marck-script-cyrillic-400-normal.woff2) format('woff2');unicode-range:U+0400-045F,U+0490-0491,U+2116}
+@font-face{font-family:'Marck';font-display:swap;src:url(marck-script-latin-400-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+2000-206F}
+:root{--bg:#000;--text:#f6e7d4;--muted:#b7a591;--gold:#d8b98a}
+*{box-sizing:border-box;margin:0;padding:0}
+html{-webkit-text-size-adjust:100%;-webkit-font-smoothing:antialiased}
+body{background:var(--bg);color:var(--text);font:400 1rem/1.5 system-ui,sans-serif;overflow:hidden}
+canvas#c{position:fixed;left:0;top:0;width:100%;height:100%;display:block}
+[hidden]{display:none!important}
+.panel{position:fixed;left:0;right:0;top:0;bottom:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1rem;padding:1.5rem;text-align:center;overflow-y:auto}
+h1{font:400 2.75rem/1.2 Marck,cursive;text-wrap:balance}
+p{color:var(--muted);text-wrap:pretty}
+input{width:100%;max-width:18rem;min-height:3rem;padding:0 1.25rem;border:1px solid var(--muted);border-radius:999px;background:#0c0a08;color:var(--text);font:400 1rem system-ui,sans-serif;text-align:center}
+button,.btn{min-height:3rem;padding:0 1.75rem;border:1px solid var(--gold);border-radius:999px;background:var(--bg);color:var(--text);font:600 1rem system-ui,sans-serif;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+button:disabled{opacity:.6;cursor:progress}
+:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+#end{position:fixed;left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:center;gap:.75rem;padding:1rem 1rem calc(1.5rem + env(safe-area-inset-bottom,0px));text-align:center}
+#end .row{display:flex;gap:.75rem;flex-wrap:wrap;justify-content:center}
+#pick{position:fixed;left:0;right:0;top:0;bottom:0;overflow-y:auto;padding:1rem;background:var(--bg)}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(6.5rem,1fr));gap:.5rem;margin:1rem 0 6rem}
+#grid button{position:relative;padding:0;border-radius:8px;aspect-ratio:1;overflow:hidden;border-width:2px;border-color:#222}
+#grid button[aria-pressed=true]{border-color:var(--gold)}
+#grid img{width:100%;height:100%;object-fit:cover}
+#grid span{position:absolute;left:4px;top:4px;min-width:1.75rem;padding:0 .4rem;border-radius:999px;background:#000;color:#fff;font-variant-numeric:tabular-nums}
+#grid button[aria-pressed=true] span{background:var(--gold);color:#000}
+#bar{position:fixed;left:0;right:0;bottom:0;padding:.75rem 1rem calc(.75rem + env(safe-area-inset-bottom,0px));background:var(--bg);text-align:center}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Букет из цветов и бабочек, затем фотографии среди звёзд" role="img"></canvas>
+<form class="panel" id="intro" autocomplete="off">
+  <h1>Камуся, это тебе</h1>
+  <p id="note">Включи звук.</p>
+  <input id="pw" type="password" aria-label="Пароль" placeholder="Пароль" autocapitalize="none" autocorrect="off" spellcheck="false" hidden>
+  <button id="go" type="submit">Открыть букет</button>
+  <a class="btn" href="../" style="border:0;font-weight:400">На главную</a>
+</form>
+<div id="end" hidden>
+  <h1>Люблю тебя</h1>
+  <div class="row"><button id="again" type="button">Ещё раз</button><a class="btn" href="../">На главную</a></div>
+</div>
+<div id="pick" hidden>
+  <p>Нажимай на фото в том порядке, в котором они должны открываться.</p>
+  <div id="grid"></div>
+  <div id="bar"><p id="chosen">Ничего не выбрано</p><a class="btn" id="preview" href="./">Посмотреть</a></div>
+</div>
+<audio id="song" src="song.m4a" preload="auto" loop></audio>
+<script>
+// какие фото показывать и в каком порядке (номера из g1…g14)
+const PHOTOS = [1, 8, 11, 12, 13, 3, 6];
+const TOTAL = 14;
+const KEY_STORE = 'dkamij-key', V = '8', ITER = 250000;
+
+const $ = id => document.getElementById(id);
+const cv = $('c'), ctx = cv.getContext('2d'), song = $('song');
+const query = new URLSearchParams(location.search);
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ---------- расшифровка тем же ключом, что и на главной ---------- */
+const fetchBin = async name => {
+  const r = await fetch(`../${name}.bin?v=${V}`);
+  if (!r.ok) throw new Error('net');
+  return new Uint8Array(await r.arrayBuffer());
+};
+const decrypt = (key, b) => crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, key, b.slice(12));
+const fromHex = h => new Uint8Array(h.match(/../g).map(x => parseInt(x, 16)));
+const toHex = a => Array.from(a, b => b.toString(16).padStart(2, '0')).join('');
+
+async function makeKey(raw) {
+  const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']);
+  const vault = await fetchBin('vault');
+  await decrypt(key, vault.slice(16)); // проверка, что ключ подходит
+  return key;
+}
+async function keyFromPassword(pw) {
+  const vault = await fetchBin('vault');
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw.toLowerCase().replace(/\s+/g, '').replace(/ё/g, 'е')), 'PBKDF2', false, ['deriveBits']);
+  const raw = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: vault.slice(0, 16), iterations: ITER, hash: 'SHA-256' }, base, 256));
+  const key = await makeKey(raw);
+  try { localStorage.setItem(KEY_STORE, toHex(raw)); } catch (e) {}
+  return key;
+}
+async function loadPhoto(key, n) {
+  try {
+    const url = URL.createObjectURL(new Blob([await decrypt(key, await fetchBin('g' + n))]));
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    return img;
+  } catch (e) { return null; }
+}
+
+/* ---------- рисуем заготовки: цветы, бабочки, бант ---------- */
+const rnd = (a, b) => a + Math.random() * (b - a);
+const clamp = v => v < 0 ? 0 : v > 1 ? 1 : v;
+const smooth = v => { v = clamp(v); return v * v * (3 - 2 * v); };
+const sprite = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); return c; };
+// «вышивка из букв», как на видео
+function glyphs(g, w, h, step = 6) {
+  g.save();
+  g.globalCompositeOperation = 'source-atop';
+  g.font = `700 ${step + 1}px ui-monospace,Menlo,monospace`;
+  const ch = '01lv<>/+*%&aoexk';
+  for (let y = 0; y < h + step; y += step) for (let x = 0; x < w; x += step * .8) {
+    g.fillStyle = Math.random() < .5 ? 'rgba(255,250,235,.55)' : 'rgba(40,18,8,.38)';
+    g.fillText(ch[Math.random() * ch.length | 0], x, y);
+  }
+  g.restore();
+}
+const flowerColors = [['#f2c3a0', '#d98f6c'], ['#f6d9b8', '#dca67b'], ['#fbeeda', '#ddc19b'], ['#eaad93', '#c27562'], ['#f3eee6', '#c6bcae'], ['#efc9a8', '#cf8a66']];
+const flowers = flowerColors.map(([light, dark]) => sprite(128, 128, (g, w) => {
+  g.translate(64, 64);
+  for (const [r, n, c, turn] of [[62, 11, dark, 0], [50, 9, light, .3], [32, 7, dark, .1], [24, 7, light, .5]]) {
+    g.fillStyle = c;
+    for (let i = 0; i < n; i++) {
+      g.save(); g.rotate(i / n * Math.PI * 2 + turn);
+      g.beginPath(); g.ellipse(r * .52, 0, r * .48, r * 2.2 / n, 0, 0, 7); g.fill();
+      g.restore();
+    }
+  }
+  g.fillStyle = '#d9a045'; g.beginPath(); g.arc(0, 0, 10, 0, 7); g.fill();
+  g.setTransform(1, 0, 0, 1, 0, 0); glyphs(g, w, w);
+}));
+function wing(line, fill) {
+  return sprite(128, 160, g => {
+    g.translate(4, 80);
+    const shape = () => {
+      g.beginPath(); g.moveTo(0, -4);
+      g.bezierCurveTo(30, -76, 118, -88, 118, -52); g.bezierCurveTo(116, -18, 66, -4, 8, 0);
+      g.bezierCurveTo(70, 4, 96, 30, 72, 58); g.bezierCurveTo(48, 82, 10, 40, 0, 6); g.closePath();
+    };
+    shape(); g.fillStyle = fill; g.fill();
+    g.strokeStyle = line; g.lineWidth = 3; g.stroke();
+    g.lineWidth = 1.6;
+    for (const [x, y] of [[104, -66], [112, -46], [88, -26], [60, -58], [80, 36], [60, 58], [34, 50]]) {
+      g.beginPath(); g.moveTo(2, 0); g.quadraticCurveTo(x * .45, y * .7, x, y); g.stroke();
+    }
+    g.setTransform(1, 0, 0, 1, 0, 0); glyphs(g, 128, 160, 7);
+  });
+}
+const wingWarm = wing('#ffe9c4', 'rgba(236,196,140,.55)');
+const wingPale = wing('#f4f1ff', 'rgba(200,196,220,.42)');
+
+const bow = sprite(440, 190, (g, w, h) => {
+  g.translate(220, 80);
+  const grad = g.createLinearGradient(-200, -60, 200, 60);
+  grad.addColorStop(0, '#b9a48c'); grad.addColorStop(.35, '#f3e4cf'); grad.addColorStop(.65, '#c9b196'); grad.addColorStop(1, '#eadbc6');
+  g.fillStyle = grad; g.strokeStyle = '#fff3df'; g.lineWidth = 3;
+  for (const s of [-1, 1]) {
+    g.beginPath(); g.moveTo(0, 0);
+    g.bezierCurveTo(s * 60, -60, s * 195, -82, s * 205, -30);
+    g.bezierCurveTo(s * 215, 20, s * 190, 75, s * 120, 48);
+    g.quadraticCurveTo(s * 50, 20, 0, 12); g.closePath(); g.fill(); g.stroke();
+    g.beginPath(); g.moveTo(s * 12, 4); g.quadraticCurveTo(s * 100, -26, s * 165, -30); g.moveTo(s * 14, 10); g.quadraticCurveTo(s * 90, 18, s * 150, 34); g.stroke();
+  }
+  g.beginPath(); g.ellipse(0, 6, 28, 24, 0, 0, 7); g.fillStyle = '#e3bd98'; g.fill(); g.stroke();
+  g.setTransform(1, 0, 0, 1, 0, 0); glyphs(g, w, h);
+});
+const tails = sprite(360, 520, (g, w, h) => {
+  const grad = g.createLinearGradient(40, 0, 320, 0);
+  grad.addColorStop(0, '#d9c6ab'); grad.addColorStop(.5, '#8f7c68'); grad.addColorStop(1, '#d4c0a4');
+  g.fillStyle = grad; g.strokeStyle = '#fbeed8'; g.lineWidth = 3;
+  const band = (a, b) => { g.beginPath(); a(); b(); g.closePath(); g.fill(); g.stroke(); };
+  band(() => { g.moveTo(164, 6); g.bezierCurveTo(110, 90, 20, 170, 55, 265); g.bezierCurveTo(70, 310, 105, 325, 130, 352); }, () => { g.lineTo(152, 316); g.lineTo(172, 326); g.bezierCurveTo(110, 265, 80, 240, 100, 180); g.bezierCurveTo(115, 130, 165, 80, 192, 14); });
+  band(() => { g.moveTo(178, 10); g.bezierCurveTo(230, 120, 310, 190, 290, 310); g.bezierCurveTo(275, 400, 250, 440, 256, 512); }, () => { g.lineTo(285, 490); g.lineTo(312, 514); g.bezierCurveTo(305, 440, 345, 380, 340, 290); g.bezierCurveTo(335, 180, 250, 100, 208, 8); });
+  glyphs(g, w, h);
+});
+
+// тёмные копии для краёв букета, чтобы был объём
+const shaded = flowers.map(f => sprite(128, 128, g => {
+  g.drawImage(f, 0, 0); g.globalCompositeOperation = 'source-atop';
+  g.fillStyle = 'rgba(60,24,10,.2)'; g.fillRect(0, 0, 128, 128);
+}));
+
+/* ---------- сцена: координаты как в видео 1080px, центр (540,600) ---------- */
+const F = 1000, BZ = F;
+const heads = [];
+for (let i = 0; i < 150; i++) {
+  const a = i * 2.39996, r = Math.sqrt((i + .5) / 150);
+  heads.push({
+    x: Math.cos(a) * r * 300 + rnd(-18, 18), y: -215 + Math.sin(a) * r * 235 + rnd(-18, 18),
+    z: -(1 - r * r) * 120 + rnd(-30, 30), s: rnd(54, 92), img: (r > .8 || Math.random() < .12 ? shaded : flowers)[Math.random() * flowers.length | 0],
+    rot: rnd(0, 6.3), land: .5 + i / 150 * 3 + rnd(-.3, .3)
+  });
+}
+// рой, из которого распускаются цветы
+const swarm = heads.filter((_, i) => i % 2 === 0).map(h => ({ h, ang: rnd(0, 6.3), way: Math.random() < .5 ? -1 : 1, reach: rnd(200, 520), drop: rnd(250, 700), size: rnd(34, 56), ph: rnd(0, 6), img: wingWarm }));
+// большие бабочки вокруг букета: x, y, размер, наклон, крыло
+const big = [[-175, -505, 150, -.5, wingPale], [200, -520, 190, .25, wingWarm], [320, -380, 165, .6, wingPale], [-335, -310, 125, -.35, wingPale], [-320, -130, 135, -.8, wingPale], [310, -170, 120, .9, wingPale], [255, -70, 90, .5, wingWarm]]
+  .map(([x, y, s, tilt, img], i) => ({ x, y, z: -130 - i * 6, s, tilt, img, at: 2.4 + i * .18, ph: i * 1.7 }));
+const stems = [];
+for (let i = 0; i < 90; i++) stems.push({ x: rnd(-1, 1), y: rnd(0, 1), c: ['#7f9440', '#9aab52', '#566b2c', '#b5ad62'][i % 4] });
+
+/* ---------- фото и рамки ---------- */
+function framed(img, style) {
+  let ar = img.naturalWidth / img.naturalHeight;
+  ar = Math.min(1.5, Math.max(.66, ar));
+  const w = ar >= 1 ? 860 : Math.min(800, 1050 * ar), h = w / ar;
+  const m = 34, bottom = style === 2 ? 130 : 34;
+  const W = w + m * 2 + 40, H = h + m + bottom + 40;
+  return sprite(Math.round(W), Math.round(H), g => {
+    const x = 20 + m, y = 20 + m;
+    const path = (p) => {
+      const X = x - p, Y = y - p, Wd = w + p * 2, Hd = h + p * 2;
+      g.beginPath();
+      if (style === 1) { // арка
+        const rise = Math.min(Wd / 2, Hd * .34);
+        g.moveTo(X, Y + Hd); g.lineTo(X, Y + rise); g.ellipse(X + Wd / 2, Y + rise, Wd / 2, rise, 0, Math.PI, Math.PI * 2); g.lineTo(X + Wd, Y + Hd); g.closePath();
+      } else if (g.roundRect) g.roundRect(X, Y, Wd, Hd, style === 3 ? 60 + p : 6);
+      else g.rect(X, Y, Wd, Hd);
+    };
+    g.shadowColor = 'rgba(255,214,160,.55)'; g.shadowBlur = 20;
+    if (style === 2) { g.fillStyle = '#f7efe2'; g.fillRect(20, 20, w + m * 2, h + m + bottom); }
+    else { path(m); g.fillStyle = style === 3 ? '#2a1c16' : '#14100c'; g.fill(); }
+    g.shadowBlur = 0;
+    g.save(); path(0); g.clip();
+    const s = Math.max(w / img.naturalWidth, h / img.naturalHeight), iw = img.naturalWidth * s, ih = img.naturalHeight * s;
+    g.drawImage(img, x + (w - iw) / 2, y + (h - ih) * .35, iw, ih);
+    g.restore();
+    if (style === 2) {
+      g.fillStyle = '#5a3a2e'; g.font = '56px Marck,cursive'; g.textAlign = 'center';
+      g.fillText('мы с тобой', W / 2, y + h + 88);
+    } else {
+      g.strokeStyle = '#e3c290'; g.lineWidth = 5; path(12); g.stroke();
+      g.lineWidth = 2; path(26); g.stroke();
+      if (style === 0) for (const [cx, cy] of [[x - 19, y - 19], [x + w + 19, y - 19], [x - 19, y + h + 19], [x + w + 19, y + h + 19]])
+        g.drawImage(flowers[1], cx - 28, cy - 28, 56, 56);
+      if (style === 1) g.drawImage(flowers[0], x + w / 2 - 36, y - 62, 72, 72);
+    }
+  });
+}
+
+/* ---------- камера ---------- */
+const T_FLY = 9.5, SEG = 4.4, TRAVEL = 1.5;
+let shots = [], stars = [], stops = [], END = 0;
+function plan(imgs) {
+  shots = imgs.map((img, i) => ({
+    img: framed(img, i % 4), x: (i % 2 ? 1 : -1) * rnd(120, 300), y: rnd(-200, 200), z: 2600 + i * 1500,
+    rot: (i % 2 ? -1 : 1) * rnd(.015, .045)
+  }));
+  const finalZ = 2600 + shots.length * 1500 + 600;
+  stops = [{ t: T_FLY, x: 0, y: 0, z: 0 }];
+  shots.forEach((s, i) => stops.push({ t: T_FLY + i * SEG, x: s.x, y: s.y, z: s.z - F }));
+  END = T_FLY + shots.length * SEG;
+  stops.push({ t: END, x: 0, y: 0, z: finalZ - F });
+  shots.final = finalZ;
+  stars = [];
+  for (let i = 0; i < 1300; i++) stars.push({ x: rnd(-2200, 2200), y: rnd(-2200, 2200), z: rnd(150, finalZ + 3500), r: rnd(1.6, 4.4), ph: rnd(0, 6.3), sp: rnd(1.5, 4.5) });
+}
+// медленный разгон, резкий рывок, мягкая остановка
+const ease = v => v <= 0 ? 0 : v >= 1 ? 1 : v < .5 ? Math.pow(2, 20 * v - 10) / 2 : (2 - Math.pow(2, -20 * v + 10)) / 2;
+function camera(t) {
+  let cam = { x: 0, y: 0, z: 0 };
+  for (let i = 1; i < stops.length; i++) {
+    const a = stops[i - 1], b = stops[i], start = b.t, dur = i === stops.length - 1 ? 2.4 : TRAVEL;
+    if (t < start) break;
+    const k = calm ? 1 : ease((t - start) / dur);
+    // во время остановки камера чуть-чуть плывёт вперёд
+    const drift = a.z + (i > 1 ? 70 : 0);
+    cam = { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: drift + (b.z - drift) * k };
+    const next = stops[i + 1];
+    cam.z += 70 * clamp((t - start - dur) / ((next ? next.t : start + 99) - start - dur));
+  }
+  return cam;
+}
+
+/* ---------- кадр ---------- */
+let W = 0, H = 0, U = 1, CY = 0, cam = { x: 0, y: 0, z: 0 }, prevZ = 0;
+function resize() {
+  const d = Math.min(devicePixelRatio || 1, 2);
+  W = cv.clientWidth; H = cv.clientHeight;
+  cv.width = W * d; cv.height = H * d;
+  ctx.setTransform(d, 0, 0, d, 0, 0);
+  U = Math.min(W / 960, H / 1350); CY = H / 2;
+}
+const project = (x, y, z) => {
+  const dz = z - cam.z;
+  if (dz < 60) return null;
+  const s = F / dz;
+  return { x: W / 2 + (x - cam.x) * s * U, y: CY + (y - cam.y) * s * U, s: s * U, dz };
+};
+const nearFade = dz => clamp((dz - 80) / 420);
+
+function put(img, p, w, h, rot = 0, alpha = 1, sx = 1, ax = .5) {
+  if (alpha <= .01) return;
+  ctx.save();
+  ctx.globalAlpha = alpha; ctx.translate(p.x, p.y); ctx.rotate(rot); ctx.scale(sx, 1);
+  ctx.drawImage(img, -w * ax * p.s, -h / 2 * p.s, w * p.s, h * p.s);
+  ctx.restore();
+}
+function butterfly(img, p, size, tilt, flap, alpha) {
+  for (const side of [1, -1]) put(img, p, size * .62, size * .78, tilt, alpha, side * flap, 0);
+  ctx.save(); ctx.globalAlpha = alpha; ctx.strokeStyle = '#f0d9b0'; ctx.lineWidth = Math.max(1, 3 * p.s);
+  ctx.translate(p.x, p.y); ctx.rotate(tilt); ctx.scale(p.s, p.s); ctx.beginPath();
+  ctx.moveTo(0, size * .18); ctx.lineTo(0, -size * .14);
+  ctx.quadraticCurveTo(0, -size * .3, -size * .12, -size * .4); ctx.moveTo(0, -size * .14); ctx.quadraticCurveTo(0, -size * .3, size * .12, -size * .4);
+  ctx.stroke(); ctx.restore();
+}
+function sparkle(x, y, r, a) {
+  ctx.save(); ctx.globalAlpha = a; ctx.strokeStyle = '#fff3da'; ctx.lineWidth = 1.2; ctx.beginPath();
+  ctx.moveTo(x - r, y); ctx.lineTo(x + r, y); ctx.moveTo(x, y - r); ctx.lineTo(x, y + r); ctx.stroke(); ctx.restore();
+}
+function glow(x, y, r, a) {
+  if (a <= .01 || r <= 0) return;
+  const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, `rgba(255,250,235,${a})`); g.addColorStop(.25, `rgba(255,216,160,${a * .45})`); g.addColorStop(1, 'rgba(255,200,140,0)');
+  ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+}
+
+function drawStars(t, speed) {
+  for (const s of stars) {
+    const p = project(s.x, s.y, s.z);
+    if (!p || p.dz > 5000 || p.x < -60 || p.x > W + 60 || p.y < -60 || p.y > H + 60) continue;
+    const tw = calm ? .8 : .35 + .65 * Math.pow(.5 + .5 * Math.sin(t * s.sp + s.ph), 2);
+    const a = tw * clamp((5000 - p.dz) / 2000) * nearFade(p.dz);
+    const r = Math.min(3.2, s.r * p.s);
+    ctx.globalAlpha = a; ctx.fillStyle = ctx.strokeStyle = s.ph > 4.5 ? '#ffd9a8' : '#fff6e8';
+    if (speed > 8) { // шлейф при рывке
+      const q = F / (p.dz + Math.min(speed * 3, 500)) * U;
+      ctx.lineWidth = r; ctx.beginPath(); ctx.moveTo(p.x, p.y);
+      ctx.lineTo(W / 2 + (s.x - cam.x) * q, CY + (s.y - cam.y) * q); ctx.stroke();
+    } else { ctx.beginPath(); ctx.arc(p.x, p.y, Math.max(.6, r), 0, 7); ctx.fill(); }
+    ctx.globalAlpha = 1;
+    if (s.r > 3.9 && tw > .8) sparkle(p.x, p.y, 7 * tw, a * .7);
+  }
+}
+
+function drawBouquet(t, z) {
+  const bt = Math.min(t, 40);
+  const sway = calm ? 0 : Math.sin(t * .7) * 14;
+  const at = (x, y, dz = 0) => project(x + sway * (-y / 600), y, z + dz);
+  const base = project(0, 0, z);
+  if (!base || base.dz > 6000) return;
+  const far = clamp((6000 - base.dz) / 2500);
+  // стебли
+  const grow = smooth(bt / 1.6), tie = at(0, 45, 20);
+  if (tie) for (const s of stems) {
+    ctx.strokeStyle = s.c; ctx.globalAlpha = .75 * nearFade(tie.dz) * far; ctx.lineWidth = Math.max(.7, 3.2 * tie.s);
+    const top = at(s.x * 250 * grow, 45 - (140 + s.y * 260) * grow, 30), low = at(s.x * 105, 45 + (260 + s.y * 80) * grow, 0);
+    ctx.beginPath();
+    if (top) { ctx.moveTo(top.x, top.y); ctx.quadraticCurveTo(tie.x + s.x * 30 * tie.s, tie.y - 90 * tie.s, tie.x, tie.y); }
+    if (low) { ctx.moveTo(tie.x, tie.y); ctx.lineTo(low.x, low.y); }
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  // цветы: сначала дальние
+  for (const h of heads) {
+    const k = smooth((bt - h.land) / .7);
+    if (!k) continue;
+    const p = at(h.x, h.y, h.z);
+    if (p) put(h.img, p, h.s * (.3 + .7 * k), h.s * (.3 + .7 * k), h.rot, k * nearFade(p.dz) * far);
+  }
+  // бант и ленты
+  const tailK = smooth((bt - 2.9) / 1.3), tp = at(0, 72, -140);
+  if (tp && tailK) {
+    ctx.save(); ctx.globalAlpha = nearFade(tp.dz) * far;
+    ctx.drawImage(tails, 0, 0, 360, 520 * tailK, tp.x - 180 * tp.s, tp.y, 360 * tp.s, 520 * tailK * tp.s);
+    ctx.restore();
+  }
+  const bk = smooth((bt - 2.3) / .7), bp = at(0, 58, -150);
+  if (bp && bk) put(bow, bp, 390 * (.4 + .6 * bk), 168 * (.4 + .6 * bk), 0, bk * nearFade(bp.dz) * far);
+  // рой
+  for (const b of swarm) {
+    const left = (b.h.land - bt) / 2.2;
+    if (left < -.15 || left > 1.3) continue;
+    const l = Math.max(0, left), ang = b.ang + b.way * l * 3.4;
+    const p = at(b.h.x + Math.cos(ang) * b.reach * l, b.h.y + b.drop * Math.pow(l, 1.25), b.h.z - 40 + Math.sin(ang) * b.reach * .5 * l);
+    const a = (1 - smooth(-left / .15)) * (1 - smooth((left - 1) / .3));
+    if (p) butterfly(b.img, p, b.size, Math.sin(ang) * .5, .25 + .75 * Math.abs(Math.sin(t * 9 + b.ph)), a * nearFade(p.dz) * far);
+  }
+  // большие бабочки прилетают и садятся
+  for (const b of big) {
+    const k = smooth((bt - b.at) / 1.6);
+    if (!k) continue;
+    const side = Math.sign(b.x);
+    const p = at(b.x + side * 320 * (1 - k), b.y + 260 * (1 - k), b.z);
+    if (p) butterfly(b.img, p, b.s, b.tilt, calm ? .9 : .55 + .45 * Math.abs(Math.cos(t * (k < 1 ? 8 : 2.1) + b.ph)), k * nearFade(p.dz) * far);
+  }
+  // искры
+  if (bt > 3) for (let i = 0; i < 6; i++) {
+    const h = heads[(i * 29 + Math.floor(t * 1.3 + i * .37) * 13) % heads.length], p = at(h.x, h.y, h.z - 60);
+    const a = Math.sin(((t * 1.3 + i * .37) % 1) * Math.PI);
+    if (p) sparkle(p.x, p.y, 16 * p.s * a, a * nearFade(p.dz) * far);
+  }
+}
+
+function drawShot(s, i, t) {
+  const p = project(s.x, s.y, s.z);
+  if (!p) return;
+  const local = t - (T_FLY + i * SEG);          // время от начала рывка к этой звезде
+  const open = smooth((local - TRAVEL * .72) / .9);
+  // звезда
+  const flare = Math.sin(clamp((local - TRAVEL * .5) / 1.4) * Math.PI);
+  const pulse = .75 + .25 * Math.sin(t * 5 + i);
+  const near = clamp((5200 - p.dz) / 2500);
+  if (open < 1) {
+    const r = Math.max(10, 90 * p.s) * pulse + flare * Math.min(W, H) * .7;
+    glow(p.x, p.y, r, near * (.8 + .2 * flare) * (1 - open));
+    sparkle(p.x, p.y, r * .9, near * (1 - open));
+  }
+  if (!open) return;
+  // фото раскрывается из звезды
+  const k = calm ? 1 : 1 - Math.pow(1 - open, 3) + Math.sin(open * Math.PI) * .06;
+  const fit = Math.min(W * .85 / (s.img.width * U), H * .8 / (s.img.height * U), 1.15);
+  const a = open * clamp((p.dz - 250) / 500);
+  put(s.img, p, s.img.width * fit * k, s.img.height * fit * k, s.rot + (1 - open) * .3, a);
+  // искры вокруг рамки
+  for (let j = 0; j < 8; j++) {
+    const ph = (t * .6 + j * .125) % 1, side = j % 2 ? 1 : -1;
+    sparkle(p.x + side * (s.img.width * fit * .5 + 8) * p.s, p.y + ((j * .618) % 1 - .5) * s.img.height * fit * p.s, 9 * Math.sin(ph * Math.PI), a * Math.sin(ph * Math.PI));
+  }
+}
+
+let t = 0, last = 0, running = false;
+function frame(now) {
+  if (!running) return;
+  const dt = Math.min(.05, (now - last) / 1000 || 0);
+  last = now; t += dt;
+  cam = camera(t);
+  const speed = Math.abs(cam.z - prevZ); prevZ = cam.z;
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+  drawStars(t, calm ? 0 : speed);
+  // финальный букет и фото — от дальних к ближним
+  if (t > END - SEG) drawBouquet(Math.max(6, t), shots.final);
+  for (let i = shots.length - 1; i >= 0; i--) drawShot(shots[i], i, t);
+  if (t < T_FLY + 2) drawBouquet(t, BZ);
+  if (t > END + 2) $('end').hidden = false;
+  requestAnimationFrame(frame);
+}
+
+function start() {
+  t = 0; prevZ = 0; last = performance.now();
+  $('intro').hidden = true; $('end').hidden = true;
+  if (!running) { running = true; requestAnimationFrame(frame); }
+}
+function playSong() { song.currentTime = 0; song.play().catch(() => {}); }
+addEventListener('resize', resize);
+document.addEventListener('visibilitychange', () => {
+  if (!running) return;
+  if (document.hidden) song.pause(); else { last = performance.now(); song.play().catch(() => {}); }
+});
+$('again').addEventListener('click', () => { playSong(); start(); });
+
+/* ---------- запуск ---------- */
+let key = null, loading = null;
+const wanted = (query.get('photos') || '').split(',').map(Number).filter(n => n >= 1 && n <= TOTAL);
+const list = wanted.length ? wanted : PHOTOS;
+const loadAll = () => Promise.all(list.map(n => loadPhoto(key, n))).then(a => a.filter(Boolean));
+
+async function showPicker() {
+  $('intro').hidden = true; $('pick').hidden = false;
+  const order = [];
+  const update = () => {
+    $('chosen').textContent = order.length ? 'Выбрано: ' + order.join(', ') : 'Ничего не выбрано';
+    $('preview').href = order.length ? './?photos=' + order.join(',') : './';
+  };
+  for (let n = 1; n <= TOTAL; n++) {
+    const img = await loadPhoto(key, n);
+    if (!img) continue;
+    const b = document.createElement('button');
+    b.type = 'button'; b.setAttribute('aria-pressed', 'false');
+    img.alt = 'Фото ' + n;
+    const tag = document.createElement('span'); tag.textContent = n;
+    b.append(img, tag);
+    b.onclick = () => {
+      const i = order.indexOf(n);
+      i < 0 ? order.push(n) : order.splice(i, 1);
+      b.setAttribute('aria-pressed', i < 0);
+      update();
+    };
+    $('grid').appendChild(b);
+  }
+}
+function needPassword() {
+  $('pw').hidden = false; $('pw').required = true;
+  $('note').textContent = 'Введи пароль от сайта и включи звук.';
+}
+(async () => {
+  let saved = null;
+  try { saved = localStorage.getItem(KEY_STORE); } catch (e) {}
+  if (!saved) return needPassword();
+  try { key = await makeKey(fromHex(saved)); } catch (e) { return needPassword(); }
+  if (query.has('pick')) return showPicker();
+  loading = loadAll();
+})();
+
+$('intro').addEventListener('submit', async e => {
+  e.preventDefault();
+  playSong(); // iOS разрешает звук только прямо из нажатия
+  const go = $('go');
+  go.disabled = true; go.textContent = 'Открываю…';
+  try {
+    if (!key) key = await keyFromPassword($('pw').value);
+    if (query.has('pick')) { song.pause(); return showPicker(); }
+    const imgs = await (loading || (loading = loadAll()));
+    if (!imgs.length) throw new Error('net');
+    await document.fonts.load('56px Marck', 'мы').catch(() => {});
+    resize(); plan(imgs); song.currentTime = 0; start();
+  } catch (err) {
+    song.pause(); loading = null;
+    $('note').textContent = err.message === 'net' ? 'Фото не загрузились. Проверь интернет и нажми ещё раз.' : 'Пароль не подошёл. Попробуй ещё раз.';
+    go.disabled = false; go.textContent = 'Открыть букет';
+  }
+});
+resize();
+</script>
+</body>
+</html>
